@@ -31,10 +31,28 @@ async function requestTmdb(path, parameters, token) {
     const body = await response.json();
 
     if (!response.ok) {
-        throw new Error(body.status_message || "TMDb no pudo completar la solicitud.");
+        const error = new Error(body.status_message || `TMDb respondió con HTTP ${response.status}.`);
+        error.status = response.status;
+        throw error;
     }
 
     return body;
+}
+
+function publicErrorMessage(error) {
+    if (error.status === 401) {
+        return "TMDb rechazó la autenticación (401). Comprueba que TMDB_READ_ACCESS_TOKEN contenga el API Read Access Token y vuelve a desplegar.";
+    }
+    if (error.status === 403) {
+        return "TMDb denegó el acceso (403). Revisa los permisos y el estado de tu acceso a la API.";
+    }
+    if (error.status === 429) {
+        return "TMDb limitó temporalmente las consultas (429). Espera un momento y vuelve a intentarlo.";
+    }
+    if (error.status) {
+        return `TMDb respondió con HTTP ${error.status}: ${error.message}`;
+    }
+    return `No se pudo conectar con TMDb: ${error.message}`;
 }
 
 module.exports = async function handler(request, response) {
@@ -71,7 +89,7 @@ module.exports = async function handler(request, response) {
             return sendJson(response, { results: data.results ?? [] }, 200, DATA_CACHE);
         } catch (error) {
             console.error("Error al buscar películas en TMDb:", error);
-            return sendJson(response, { error: "No se pudo buscar la película en TMDb." }, 502);
+            return sendJson(response, { error: publicErrorMessage(error) }, 502);
         }
     }
 
@@ -98,7 +116,7 @@ module.exports = async function handler(request, response) {
             return sendJson(response, details, 200, DATA_CACHE);
         } catch (error) {
             console.error("Error al cargar la ficha de TMDb:", error);
-            return sendJson(response, { error: "No se pudo cargar la ficha de la película desde TMDb." }, 502);
+            return sendJson(response, { error: publicErrorMessage(error) }, 502);
         }
     }
 
