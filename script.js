@@ -35,6 +35,7 @@ const grid = document.querySelector("#movie-grid");
 const count = document.querySelector("#result-count");
 const movieFilterType = document.querySelector("#movie-filter-type");
 const yearFilterOption = document.querySelector("#year-filter-option");
+const yearDescFilterOption = document.querySelector("#year-desc-filter-option");
 const runtimeFilterOption = document.querySelector("#runtime-filter-option");
 const nameFilterField = document.querySelector("#name-filter-field");
 const searchInput = document.querySelector("#search-input");
@@ -492,7 +493,11 @@ function render() {
             );
         });
 
-    const sortKey = selectedFilter === "year" ? "year" : selectedFilter === "runtime" ? "runtime" : null;
+    const sortKey = selectedFilter === "year" || selectedFilter === "year-desc"
+        ? "year"
+        : selectedFilter === "runtime"
+            ? "runtime"
+            : null;
     if (sortKey) {
         visibleMovies.sort((first, second) => {
             const firstValue = first.metadata?.[sortKey];
@@ -506,7 +511,8 @@ function render() {
                 }
                 return first.index - second.index;
             }
-            return Number(firstValue) - Number(secondValue) || first.index - second.index;
+            const direction = selectedFilter === "year-desc" ? -1 : 1;
+            return (Number(firstValue) - Number(secondValue)) * direction || first.index - second.index;
         });
     }
 
@@ -1097,7 +1103,7 @@ filterButtons.forEach((button) => {
 function renderSelectedFilter() {
     nameFilterField.hidden = movieFilterType.value !== "name";
     render();
-    if (movieFilterType.value === "year") {
+    if (movieFilterType.value === "year" || movieFilterType.value === "year-desc") {
         loadFilterMetadata(false);
     } else if (movieFilterType.value === "runtime") {
         loadFilterMetadata(true);
@@ -1120,6 +1126,7 @@ requestApi({ type: "health" })
     .then(({ configured }) => {
         apiAvailable = configured;
         yearFilterOption.disabled = !configured;
+        yearDescFilterOption.disabled = !configured;
         runtimeFilterOption.disabled = !configured;
         if (!configured) {
             apiNotice.textContent = "Las carátulas y fichas estarán disponibles al configurar TMDB_READ_ACCESS_TOKEN en Vercel.";
