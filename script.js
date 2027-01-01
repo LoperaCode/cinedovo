@@ -24,6 +24,13 @@ const palettes = [
 
 const storageKey = "mi-cinemateca-2026-vistas";
 const movieDisplayTitles = new Map();
+const movieRatings = new Map();
+const sharedViewKeys = new Set();
+const legacyWatchedMovies = new Set(
+    JSON.parse(localStorage.getItem(storageKey) || "[]")
+        .filter((title) => typeof title === "string")
+        .map(normalize)
+);
 const grid = document.querySelector("#movie-grid");
 const count = document.querySelector("#result-count");
 const searchInput = document.querySelector("#search-input");
@@ -42,10 +49,14 @@ const addDialogEyebrow = document.querySelector("#add-dialog-eyebrow");
 const addDialogTitle = document.querySelector("#add-dialog-title");
 const movieTitleLabel = document.querySelector("#movie-title-label");
 const moviePasswordLabel = document.querySelector("#movie-password-label");
-const watchedMovies = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
+const watchedAverages = document.querySelector("#watched-averages");
+const estherAverage = document.querySelector("#esther-average");
+const alexAverage = document.querySelector("#alex-average");
+const watchedMovies = new Set(legacyWatchedMovies);
 const movieSearches = new Map();
 let activeFilter = "all";
 let apiAvailable = false;
+let legacyViewsNeedMigration = false;
 let editingMovieId = null;
 let editingOriginalTitle = null;
 
@@ -53,8 +64,43 @@ function normalize(text) {
     return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
 }
 
+function parseRating(value) {
+    const formatted = value.trim().replace(",", ".");
+    if (!/^(?:[1-9](?:\.\d{1,2})?|10(?:\.0{1,2})?)$/.test(formatted)) {
+        return null;
+    }
+    return Number(formatted);
+}
+
+function formatRating(score) {
+    return Number(score).toFixed(2).replace(".", ",");
+}
+
 function displayTitleFor(title) {
     return movieDisplayTitles.get(normalize(title)) || title;
+}
+
+function renderWatchedAverages() {
+    if (!watchedAverages) {
+        return;
+    }
+    const scores = { Esther: [], "Álex": [] };
+    for (const [key, movieRating] of movieRatings) {
+        if (!watchedMovies.has(key)) {
+            continue;
+        }
+        for (const rater of Object.keys(scores)) {
+            if (Number.isFinite(movieRating[rater])) {
+                scores[rater].push(movieRating[rater]);
+            }
+        }
+    }
+    const average = (values) => values.length
+        ? `${formatRating(values.reduce((sum, score) => sum + score, 0) / values.length)} / 10`
+        : "—";
+    estherAverage.textContent = average(scores.Esther);
+    alexAverage.textContent = average(scores["Álex"]);
+    watchedAverages.hidden = activeFilter !== "watched";
 }
 
 async function requestApi(parameters) {
@@ -80,9 +126,72 @@ async function requestMovieApi(method, body) {
     return data;
 }
 
+function saveWatchedMovies() {
+    localStorage.setItem(storageKey, JSON.stringify([...watchedMovies]));
+}
+
+async function migrateLegacyViews(password) {
+    if (!legacyViewsNeedMigration) {
+        return;
+    }
+    const movieKeys = [...legacyWatchedMovies].filter((key) => !sharedViewKeys.has(key));
+    if (movieKeys.length) {
+        const { views = [] } = await requestMovieApi("PATCH", {
+            action: "migrate-watched",
+            movieKeys,
+            password
+        });
+        for (const view of views) {
+            if (typeof view.movie_key === "string") {
+                sharedViewKeys.add(view.movie_key);
+                if (view.watched) {
+                    watchedMovies.add(view.movie_key);
+                }
+            }
+        }
+    }
+    legacyViewsNeedMigration = false;
+    saveWatchedMovies();
+}
+
+async function saveWatchedState(title, watched, password) {
+    await migrateLegacyViews(password);
+    const { view } = await requestMovieApi("PATCH", {
+        action: "watched",
+        title,
+        watched,
+        password
+    });
+    const key = normalize(title);
+    sharedViewKeys.add(key);
+    if (view.watched) {
+        watchedMovies.add(key);
+    } else {
+        watchedMovies.delete(key);
+    }
+    saveWatchedMovies();
+    render();
+}
+
+async function saveMovieRating(title, rater, score, password) {
+    await migrateLegacyViews(password);
+    const { rating } = await requestMovieApi("PATCH", {
+        action: "rating",
+        title,
+        rater,
+        score,
+        password
+    });
+    const key = normalize(title);
+    const ratings = movieRatings.get(key) || {};
+    ratings[rating.rater] = Number(rating.score);
+    movieRatings.set(key, ratings);
+    renderWatchedAverages();
+}
+
 async function loadSharedMovies() {
     try {
-        const { movies: sharedMovies, matches = [] } = await requestMovieApi("GET");
+        const { movies: sharedMovies, matches = [], views = [], ratings = [] } = await requestMovieApi("GET");
         for (const match of Array.isArray(matches) ? matches : []) {
             if (typeof match.movie_key === "string" && match.tmdb_id !== undefined) {
                 tmdbMatches.set(match.movie_key, {
@@ -91,6 +200,32 @@ async function loadSharedMovies() {
                 });
             }
         }
+        sharedViewKeys.clear();
+        watchedMovies.clear();
+        for (const view of Array.isArray(views) ? views : []) {
+            if (typeof view.movie_key !== "string" || typeof view.watched !== "boolean") {
+                continue;
+            }
+            sharedViewKeys.add(view.movie_key);
+            if (view.watched) {
+                watchedMovies.add(view.movie_key);
+            }
+        }
+        for (const key of legacyWatchedMovies) {
+            if (!sharedViewKeys.has(key)) {
+                watchedMovies.add(key);
+            }
+        }
+        legacyViewsNeedMigration = [...legacyWatchedMovies].some((key) => !sharedViewKeys.has(key));
+        movieRatings.clear();
+        for (const rating of Array.isArray(ratings) ? ratings : []) {
+            if (typeof rating.movie_key === "string" && (rating.rater === "Esther" || rating.rater === "Álex")) {
+                const movieRating = movieRatings.get(rating.movie_key) || {};
+                movieRating[rating.rater] = Number(rating.score);
+                movieRatings.set(rating.movie_key, movieRating);
+            }
+        }
+        saveWatchedMovies();
         movieSearches.clear();
         for (const movie of sharedMovies) {
             if (typeof movie.title === "string") {
@@ -159,10 +294,6 @@ async function loadPoster(poster, title) {
                 heading.textContent = movie.title;
             }
             card?.querySelector(".movie-open")?.setAttribute("aria-label", `Ver ficha de ${movie.title}`);
-            const toggle = card?.querySelector(".toggle-watched");
-            if (toggle) {
-                toggle.setAttribute("aria-label", `${toggle.dataset.action}: ${movie.title}`);
-            }
             card?.querySelector(".edit-movie")?.setAttribute("aria-label", `Editar título: ${movie.title}`);
         }
         if (!movie?.poster_path) {
@@ -215,9 +346,10 @@ function watchPosters() {
 }
 
 function render() {
+    renderWatchedAverages();
     const query = normalize(searchInput.value.trim());
     const visibleMovies = movies
-        .map((title, index) => ({ title, index, watched: watchedMovies.has(title) }))
+        .map((title, index) => ({ title, index, watched: watchedMovies.has(normalize(title)) }))
         .filter(({ title, watched }) => {
             const matchesFilter = activeFilter === "all"
                 || (activeFilter === "watched" && watched)
@@ -228,7 +360,7 @@ function render() {
             );
         });
 
-    const watchedCount = watchedMovies.size;
+    const watchedCount = movies.filter((title) => watchedMovies.has(normalize(title))).length;
     count.textContent = `${visibleMovies.length} ${visibleMovies.length === 1 ? "película" : "películas"} · ${watchedCount} ${watchedCount === 1 ? "vista" : "vistas"}`;
     grid.replaceChildren();
 
@@ -287,21 +419,6 @@ function render() {
         const state = document.createElement("span");
         state.className = "movie-state";
         state.textContent = watched ? "Vista" : "Pendiente";
-        const toggle = document.createElement("button");
-        toggle.className = "toggle-watched";
-        toggle.type = "button";
-        toggle.textContent = watched ? "Quitar de vistas" : "Marcar como vista";
-        toggle.dataset.action = watched ? "Marcar como pendiente" : "Marcar como vista";
-        toggle.setAttribute("aria-label", `${watched ? "Marcar como pendiente" : "Marcar como vista"}: ${displayTitleFor(title)}`);
-        toggle.addEventListener("click", () => {
-            if (watched) {
-                watchedMovies.delete(title);
-            } else {
-                watchedMovies.add(title);
-            }
-            localStorage.setItem(storageKey, JSON.stringify([...watchedMovies]));
-            render();
-        });
         const sharedMovieId = sharedMovieIds.get(normalize(title));
         if (sharedMovieId) {
             const edit = document.createElement("button");
@@ -310,9 +427,9 @@ function render() {
             edit.textContent = "Editar título";
             edit.setAttribute("aria-label", `Editar título: ${displayTitleFor(title)}`);
             edit.addEventListener("click", () => openEditMovie(title, sharedMovieId));
-            info.append(state, toggle, edit);
+            info.append(state, edit);
         } else {
-            info.append(state, toggle);
+            info.append(state);
         }
         card.append(openButton, info);
         grid.append(card);
@@ -385,7 +502,115 @@ function renderMovieDetails(requestedTitle, movie) {
     changeMatch.textContent = "Elegir otra película de TMDb";
     changeMatch.addEventListener("click", () => openTmdbMatchPicker(requestedTitle));
 
-    content.append(heading, facts, overview, changeMatch);
+    const actions = document.createElement("section");
+    actions.className = "movie-actions";
+    const actionHeading = document.createElement("h3");
+    actionHeading.className = "movie-actions-title";
+    actionHeading.textContent = "Tu seguimiento";
+    const passwordLabel = document.createElement("label");
+    passwordLabel.className = "movie-action-password";
+    passwordLabel.textContent = "Clave compartida";
+    const passwordInput = document.createElement("input");
+    passwordInput.type = "password";
+    passwordInput.autocomplete = "current-password";
+    passwordInput.placeholder = "Introduce la clave";
+    passwordInput.setAttribute("aria-label", "Clave compartida para guardar cambios");
+    passwordLabel.append(passwordInput);
+
+    const watchedButton = document.createElement("button");
+    watchedButton.className = "toggle-watched";
+    watchedButton.type = "button";
+    const updateWatchedButton = () => {
+        const isWatched = watchedMovies.has(normalize(requestedTitle));
+        watchedButton.textContent = isWatched ? "Marcar como pendiente" : "Marcar como vista";
+    };
+    updateWatchedButton();
+
+    const actionMessage = document.createElement("p");
+    actionMessage.className = "movie-action-message";
+    actionMessage.setAttribute("role", "status");
+    watchedButton.addEventListener("click", async () => {
+        const password = passwordInput.value;
+        if (!password) {
+            actionMessage.textContent = "Introduce la clave compartida para guardar el cambio.";
+            passwordInput.focus();
+            return;
+        }
+        watchedButton.disabled = true;
+        actionMessage.textContent = "Guardando estado…";
+        try {
+            const watched = !watchedMovies.has(normalize(requestedTitle));
+            await saveWatchedState(requestedTitle, watched, password);
+            updateWatchedButton();
+            actionMessage.textContent = "Estado actualizado para la cartelera compartida.";
+        } catch (error) {
+            actionMessage.textContent = error.message;
+            console.error("No se pudo guardar el estado de visionado:", error);
+        } finally {
+            watchedButton.disabled = false;
+        }
+    });
+
+    const ratingsHeading = document.createElement("h3");
+    ratingsHeading.className = "movie-actions-title";
+    ratingsHeading.textContent = "Puntuaciones";
+    const ratingHelp = document.createElement("p");
+    ratingHelp.className = "rating-help";
+    ratingHelp.textContent = "De 1 a 10, con hasta dos decimales (por ejemplo, 8,25).";
+    const ratingControls = document.createElement("div");
+    ratingControls.className = "movie-rating-controls";
+    const movieRating = movieRatings.get(normalize(requestedTitle)) || {};
+    for (const rater of ["Esther", "Álex"]) {
+        const ratingRow = document.createElement("div");
+        ratingRow.className = "movie-rating-row";
+        const ratingLabel = document.createElement("label");
+        ratingLabel.textContent = rater;
+        const ratingInput = document.createElement("input");
+        ratingInput.type = "text";
+        ratingInput.inputMode = "decimal";
+        ratingInput.placeholder = "8,25";
+        ratingInput.autocomplete = "off";
+        ratingInput.setAttribute("aria-label", `Nota de ${rater}, entre 1 y 10`);
+        if (Number.isFinite(movieRating[rater])) {
+            ratingInput.value = formatRating(movieRating[rater]);
+        }
+        ratingLabel.append(ratingInput);
+
+        const saveRatingButton = document.createElement("button");
+        saveRatingButton.className = "save-rating-button";
+        saveRatingButton.type = "button";
+        saveRatingButton.textContent = "Guardar nota";
+        saveRatingButton.addEventListener("click", async () => {
+            const password = passwordInput.value;
+            if (!password) {
+                actionMessage.textContent = "Introduce la clave compartida para guardar el cambio.";
+                passwordInput.focus();
+                return;
+            }
+            const score = parseRating(ratingInput.value);
+            if (score === null) {
+                actionMessage.textContent = "Escribe una nota entre 1 y 10 con hasta dos decimales, por ejemplo 8,25.";
+                ratingInput.focus();
+                return;
+            }
+            saveRatingButton.disabled = true;
+            actionMessage.textContent = "Guardando nota…";
+            try {
+                await saveMovieRating(requestedTitle, rater, score, password);
+                actionMessage.textContent = `Nota de ${rater} guardada.`;
+            } catch (error) {
+                actionMessage.textContent = error.message;
+                console.error(`No se pudo guardar la nota de ${rater}:`, error);
+            } finally {
+                saveRatingButton.disabled = false;
+            }
+        });
+        ratingRow.append(ratingLabel, saveRatingButton);
+        ratingControls.append(ratingRow);
+    }
+
+    actions.append(actionHeading, passwordLabel, watchedButton, ratingsHeading, ratingHelp, ratingControls, actionMessage);
+    content.append(heading, facts, overview, actions, changeMatch);
     layout.append(poster, content);
     dialogContent.append(layout);
 }
@@ -650,9 +875,26 @@ addMovieForm.addEventListener("submit", async (event) => {
                 } else {
                     movies.push(movie.title);
                 }
-                if (watchedMovies.delete(editingOriginalTitle)) {
-                    watchedMovies.add(movie.title);
-                    localStorage.setItem(storageKey, JSON.stringify([...watchedMovies]));
+                if (watchedMovies.delete(originalKey)) {
+                    watchedMovies.add(normalize(movie.title));
+                    saveWatchedMovies();
+                }
+                const updatedKey = normalize(movie.title);
+                if (sharedViewKeys.delete(originalKey)) {
+                    sharedViewKeys.add(updatedKey);
+                }
+                if (legacyWatchedMovies.delete(originalKey)) {
+                    legacyWatchedMovies.add(updatedKey);
+                }
+                const previousRating = movieRatings.get(originalKey);
+                if (previousRating) {
+                    movieRatings.delete(originalKey);
+                    movieRatings.set(updatedKey, previousRating);
+                }
+                const previousMatch = tmdbMatches.get(originalKey);
+                if (previousMatch) {
+                    tmdbMatches.delete(originalKey);
+                    tmdbMatches.set(updatedKey, previousMatch);
                 }
                 const savedIndex = savedMovies.findIndex((savedTitle) => normalize(savedTitle) === originalKey);
                 if (savedIndex >= 0) {

@@ -164,7 +164,8 @@
         .dialog-close:focus-visible,
         .edit-movie:focus-visible,
         .change-match-button:focus-visible,
-        .match-secondary-button:focus-visible {
+        .match-secondary-button:focus-visible,
+        .save-rating-button:focus-visible {
             outline: 2px solid var(--accent);
             outline-offset: 3px;
         }
@@ -173,6 +174,24 @@
             display: flex;
             flex-wrap: wrap;
             gap: 7px;
+        }
+
+        .watched-averages {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 14px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .watched-averages[hidden] {
+            display: none;
+        }
+
+        .watched-averages strong {
+            margin-left: 3px;
+            color: var(--green);
+            font-weight: 700;
         }
 
         .filter-button {
@@ -418,6 +437,102 @@
             text-decoration-color: transparent;
             text-underline-offset: 3px;
             transition: color .15s ease, text-decoration-color .15s ease;
+        }
+
+        .movie-actions {
+            display: grid;
+            gap: 12px;
+            margin-top: 24px;
+            padding: 18px 0;
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+        }
+
+        .movie-actions-title {
+            margin: 0;
+            font-family: var(--serif);
+            font-size: 19px;
+            font-weight: 400;
+        }
+
+        .movie-action-password {
+            display: grid;
+            gap: 7px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .movie-action-password input,
+        .movie-rating-row input {
+            min-height: 38px;
+            padding: 0 10px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            background: #fffaf1;
+            color: var(--ink);
+            font: inherit;
+        }
+
+        .movie-action-password input:focus,
+        .movie-rating-row input:focus {
+            border-color: var(--green);
+            outline: 2px solid rgb(89 104 78 / 14%);
+        }
+
+        .movie-rating-controls {
+            display: grid;
+            gap: 10px;
+        }
+
+        .movie-rating-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 10px;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .movie-rating-row label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .movie-rating-row input {
+            width: 90px;
+            text-align: right;
+        }
+
+        .rating-help {
+            margin: -7px 0 0;
+            color: var(--muted);
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .save-rating-button {
+            min-height: 38px;
+            padding: 0 11px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            background: transparent;
+            color: var(--green);
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .save-rating-button:hover {
+            border-color: var(--green);
+        }
+
+        .movie-action-message {
+            min-height: 16px;
+            margin: 0;
+            color: var(--accent);
+            font-size: 11px;
+            line-height: 1.5;
         }
 
         .edit-movie {

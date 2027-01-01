@@ -2,7 +2,11 @@ const { createHmac, timingSafeEqual } = require("node:crypto");
 
 const SUPABASE_TABLE_URL = "/rest/v1/cinedovo_movies";
 const SUPABASE_MATCHES_URL = "/rest/v1/cinedovo_tmdb_matches";
+const SUPABASE_VIEWS_URL = "/rest/v1/cinedovo_movie_views";
+const SUPABASE_RATINGS_URL = "/rest/v1/cinedovo_movie_ratings";
 const MAX_TITLE_LENGTH = 120;
+const MAX_MOVIES_TO_MIGRATE = 200;
+const RATERS = new Set(["Esther", "Álex"]);
 
 function sendJson(response, status, body) {
     return response.status(status).json(body);
@@ -82,13 +86,18 @@ module.exports = async function handler(request, response) {
 
     if (request.method === "GET") {
         try {
-            const [movies, matches] = await Promise.all([
+            const [movies, matches, views, ratings] = await Promise.all([
                 supabaseRequest(config, `${SUPABASE_TABLE_URL}?select=id,title&order=created_at.desc`),
-                supabaseRequest(config, `${SUPABASE_MATCHES_URL}?select=movie_key,tmdb_id,search_query`)
+                supabaseRequest(config, `${SUPABASE_MATCHES_URL}?select=movie_key,tmdb_id,search_query`),
+                supabaseRequest(config, `${SUPABASE_VIEWS_URL}?select=movie_key,watched`),
+                supabaseRequest(config, `${SUPABASE_RATINGS_URL}?select=movie_key,rater,score`)
             ]);
-            return sendJson(response, 200, { movies, matches });
+            return sendJson(response, 200, { movies, matches, views, ratings });
         } catch (error) {
             console.error("No se pudo cargar la cartelera compartida de Supabase:", error);
+            if (error.status === 404 || ["PGRST205", "42P01"].includes(error.code)) {
+                return sendJson(response, 503, { error: "Falta ejecutar el setup.sql actualizado en Supabase para habilitar los datos compartidos." });
+            }
             return sendJson(response, 502, { error: "No se pudo cargar la cartelera compartida." });
         }
     }
@@ -99,11 +108,26 @@ module.exports = async function handler(request, response) {
     } catch {
         return sendJson(response, 400, { error: "El formulario no contiene datos válidos." });
     }
+    const action = body?.action;
+    const isTmdbMatch = request.method === "PATCH" && action === "tmdb-match";
+    const isRating = request.method === "PATCH" && action === "rating";
+    const isWatched = request.method === "PATCH" && action === "watched";
+    const isMigrateViews = request.method === "PATCH" && action === "migrate-watched";
     const title = typeof body?.title === "string" ? body.title.trim() : "";
-    if (!title || title.length > MAX_TITLE_LENGTH) {
+    if (!isMigrateViews && (!title || title.length > MAX_TITLE_LENGTH)) {
         return sendJson(response, 400, { error: "Escribe un título de hasta 120 caracteres." });
     }
-    const isTmdbMatch = request.method === "PATCH" && body?.action === "tmdb-match";
+    if (isMigrateViews && (
+        !Array.isArray(body?.movieKeys)
+        || body.movieKeys.length > MAX_MOVIES_TO_MIGRATE
+        || body.movieKeys.some((movieTitle) => (
+            typeof movieTitle !== "string"
+            || !movieTitle.trim()
+            || movieTitle.trim().length > MAX_TITLE_LENGTH
+        ))
+    )) {
+        return sendJson(response, 400, { error: "La lista de películas vistas no es válida." });
+    }
     if (isTmdbMatch && (typeof body?.tmdbId !== "string" || !/^[1-9]\d*$/.test(body.tmdbId))) {
         return sendJson(response, 400, { error: "La película seleccionada de TMDb no es válida." });
     }
@@ -111,13 +135,28 @@ module.exports = async function handler(request, response) {
     if (isTmdbMatch && (!searchQuery || searchQuery.length > MAX_TITLE_LENGTH)) {
         return sendJson(response, 400, { error: "La búsqueda de TMDb debe tener entre 1 y 120 caracteres." });
     }
-    if (request.method === "PATCH" && !isTmdbMatch && (typeof body?.id !== "string" || !/^\d+$/.test(body.id))) {
+    const ratingInput = typeof body?.score === "string" || typeof body?.score === "number"
+        ? String(body.score).trim().replace(",", ".")
+        : "";
+    const ratingScore = Number(ratingInput);
+    if (isRating && (
+        !RATERS.has(body?.rater)
+        || !/^(?:[1-9](?:\.\d{1,2})?|10(?:\.0{1,2})?)$/.test(ratingInput)
+        || !Number.isFinite(ratingScore)
+    )) {
+        return sendJson(response, 400, { error: "Elige a Esther o Álex y escribe una nota del 1 al 10 con hasta dos decimales." });
+    }
+    if (isWatched && typeof body?.watched !== "boolean") {
+        return sendJson(response, 400, { error: "El estado de visionado no es válido." });
+    }
+    const isEdit = request.method === "PATCH" && !isTmdbMatch && !isRating && !isWatched && !isMigrateViews;
+    if (isEdit && (typeof body?.id !== "string" || !/^\d+$/.test(body.id))) {
         return sendJson(response, 400, { error: "La película que quieres editar no es válida." });
     }
 
     const expectedPassword = process.env.CINEDOVO_ADD_PASSWORD;
     if (!expectedPassword) {
-        return sendJson(response, 503, { error: "Falta configurar la clave para añadir películas en Vercel." });
+        return sendJson(response, 503, { error: "Falta configurar la clave compartida en Vercel." });
     }
 
     if (!verifyPassword(body?.password, expectedPassword)) {
@@ -134,6 +173,48 @@ module.exports = async function handler(request, response) {
     }
 
     try {
+        if (isWatched) {
+            const result = await supabaseRequest(config, "/rest/v1/rpc/cinedovo_set_movie_watched", {
+                method: "POST",
+                headers: { Prefer: "return=representation" },
+                body: JSON.stringify({
+                    p_movie_key: normalizeTitleKey(title),
+                    p_watched: body.watched
+                })
+            });
+            const view = Array.isArray(result) ? result[0] : result;
+            if (!view?.movie_key || typeof view.watched !== "boolean") {
+                return sendJson(response, 502, { error: "No se pudo guardar el estado de visionado compartido." });
+            }
+            return sendJson(response, 200, { view });
+        }
+
+        if (isMigrateViews) {
+            const movieKeys = [...new Set(body.movieKeys.map((movieTitle) => normalizeTitleKey(movieTitle.trim())))];
+            const views = await supabaseRequest(config, "/rest/v1/rpc/cinedovo_migrate_movie_views", {
+                method: "POST",
+                body: JSON.stringify({ p_movie_keys: movieKeys })
+            });
+            return sendJson(response, 200, { views: Array.isArray(views) ? views : [] });
+        }
+
+        if (isRating) {
+            const result = await supabaseRequest(config, "/rest/v1/rpc/cinedovo_set_movie_rating", {
+                method: "POST",
+                headers: { Prefer: "return=representation" },
+                body: JSON.stringify({
+                    p_movie_key: normalizeTitleKey(title),
+                    p_rater: body.rater,
+                    p_score: ratingScore
+                })
+            });
+            const rating = Array.isArray(result) ? result[0] : result;
+            if (!rating?.movie_key || !RATERS.has(rating.rater) || !Number.isFinite(Number(rating.score))) {
+                return sendJson(response, 502, { error: "No se pudo guardar la nota compartida." });
+            }
+            return sendJson(response, 200, { rating });
+        }
+
         if (isTmdbMatch) {
             const result = await supabaseRequest(config, "/rest/v1/rpc/cinedovo_set_tmdb_match", {
                 method: "POST",
@@ -151,11 +232,27 @@ module.exports = async function handler(request, response) {
             return sendJson(response, 200, { match });
         }
 
-        const isEdit = request.method === "PATCH";
+        let oldMovieKey = "";
+        if (isEdit) {
+            const existingMovies = await supabaseRequest(
+                config,
+                `${SUPABASE_TABLE_URL}?id=eq.${encodeURIComponent(body.id)}&select=title`
+            );
+            if (Array.isArray(existingMovies) && typeof existingMovies[0]?.title === "string") {
+                oldMovieKey = normalizeTitleKey(existingMovies[0].title);
+            }
+        }
         const result = await supabaseRequest(config, `/rest/v1/rpc/${isEdit ? "cinedovo_update_movie" : "cinedovo_add_movie"}`, {
             method: "POST",
             headers: { Prefer: "return=representation" },
-            body: JSON.stringify(isEdit ? { p_id: body.id, p_title: title } : { p_title: title })
+            body: JSON.stringify(isEdit
+                ? {
+                    p_id: body.id,
+                    p_title: title,
+                    p_old_movie_key: oldMovieKey,
+                    p_new_movie_key: normalizeTitleKey(title)
+                }
+                : { p_title: title })
         });
         const movie = Array.isArray(result) ? result[0] : result;
         if (!movie?.title) {
@@ -165,19 +262,31 @@ module.exports = async function handler(request, response) {
         }
         return sendJson(response, isEdit ? 200 : 201, { movie });
     } catch (error) {
-        if (isTmdbMatch && (error.status === 404 || ["PGRST202", "PGRST205", "42P01"].includes(error.code))) {
-            return sendJson(response, 503, { error: "Falta ejecutar el setup.sql actualizado en Supabase para habilitar las coincidencias de TMDb." });
+        const isWriteAction = request.method !== "GET";
+        const isSharedDataAction = isTmdbMatch || isRating || isWatched || isMigrateViews;
+        if (isWriteAction && (error.status === 404 || ["PGRST202", "PGRST205", "42P01"].includes(error.code))) {
+            return sendJson(response, 503, { error: "Falta ejecutar el setup.sql actualizado en Supabase para habilitar los datos compartidos." });
         }
-        if (isTmdbMatch && [401, 403].includes(error.status)) {
+        if (isWriteAction && [401, 403].includes(error.status)) {
             return sendJson(response, 503, { error: "Supabase rechazó la clave del servidor. Comprueba SUPABASE_SECRET_KEY en Vercel." });
         }
-        if (error.status === 409 && !isTmdbMatch) {
+        if (error.status === 409 && !isSharedDataAction) {
             return sendJson(response, 409, { error: "Ya hay una película con ese título en la cartelera compartida." });
         }
-        const changeDescription = isTmdbMatch ? "la coincidencia de TMDb" : "el cambio de película";
+        const changeDescription = isTmdbMatch
+            ? "la coincidencia de TMDb"
+            : isRating
+                ? "la nota"
+                : isWatched || isMigrateViews
+                    ? "el estado de visionado"
+                    : "el cambio de película";
         const publicError = isTmdbMatch
             ? "No se pudo guardar la coincidencia de TMDb en la cartelera compartida."
-            : "No se pudo guardar el cambio en la cartelera compartida.";
+            : isRating
+                ? "No se pudo guardar la nota en la cartelera compartida."
+                : isWatched || isMigrateViews
+                    ? "No se pudo guardar el estado de visionado compartido."
+                    : "No se pudo guardar el cambio en la cartelera compartida.";
         console.error(`No se pudo guardar ${changeDescription} en Supabase:`, error);
         return sendJson(response, 502, { error: publicError });
     }
