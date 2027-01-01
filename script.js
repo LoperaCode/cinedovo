@@ -129,6 +129,13 @@ async function loadPoster(poster, title) {
 
     try {
         const movie = await searchMovie(title);
+        const releaseYear = typeof movie?.release_date === "string"
+            ? movie.release_date.match(/^\d{4}/)?.[0]
+            : null;
+        const posterYear = poster.querySelector(".poster-year");
+        if (posterYear) {
+            posterYear.textContent = releaseYear || "—";
+        }
         if (movie?.title) {
             movieDisplayTitles.set(normalize(title), movie.title);
             const card = poster.closest(".movie-card");
@@ -239,7 +246,8 @@ function render() {
         const posterTop = document.createElement("div");
         posterTop.className = "poster-top";
         const year = document.createElement("span");
-        year.textContent = "2026";
+        year.className = "poster-year";
+        year.textContent = "—";
         posterTop.append(year);
 
         const symbol = document.createElement("span");
