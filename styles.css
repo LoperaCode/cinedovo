@@ -162,7 +162,9 @@
         .add-movie-button:focus-visible,
         .add-movie-submit:focus-visible,
         .dialog-close:focus-visible,
-        .edit-movie:focus-visible {
+        .edit-movie:focus-visible,
+        .change-match-button:focus-visible,
+        .match-secondary-button:focus-visible {
             outline: 2px solid var(--accent);
             outline-offset: 3px;
         }
@@ -392,6 +394,7 @@
 
         .poster-caption {
             max-width: 75%;
+            margin-left: auto;
             font-family: var(--serif);
             font-size: 11px;
             font-style: italic;
@@ -611,7 +614,8 @@
             font-size: 12px;
         }
 
-        .form-field input {
+        .form-field input,
+        .form-field select {
             width: 100%;
             min-height: 44px;
             padding: 0 12px;
@@ -623,9 +627,66 @@
             font-size: 14px;
         }
 
-        .form-field input:focus {
+        .form-field input:focus,
+        .form-field select:focus {
             border-color: var(--green);
             box-shadow: 0 0 0 2px rgb(89 104 78 / 14%);
+        }
+
+        .change-match-button {
+            margin-top: 20px;
+            padding: 8px 0;
+            border: 0;
+            background: none;
+            color: var(--green);
+            cursor: pointer;
+            font-size: 12px;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+
+        .change-match-button:hover {
+            color: var(--accent);
+        }
+
+        .tmdb-match-search {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: end;
+            gap: 12px;
+            max-width: 650px;
+            margin: 0 0 18px;
+        }
+
+        .tmdb-match-search .form-message {
+            grid-column: 1 / -1;
+        }
+
+        .tmdb-match-form {
+            display: grid;
+            gap: 18px;
+            max-width: 650px;
+        }
+
+        .match-form-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .match-secondary-button {
+            min-height: 40px;
+            padding: 0 14px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            background: transparent;
+            color: var(--ink);
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .match-secondary-button:hover {
+            background: #eee7dc;
         }
 
         .form-message {
@@ -779,6 +840,10 @@
 
             .add-movie-button {
                 align-self: flex-start;
+            }
+
+            .tmdb-match-search {
+                grid-template-columns: 1fr;
             }
 
             .movie-grid {

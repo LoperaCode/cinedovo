@@ -1,6 +1,7 @@
 const addedMoviesStorageKey = "cinedovo-peliculas-añadidas";
 const movies = [...window.movieTitles];
 const sharedMovieIds = new Map();
+const tmdbMatches = new Map();
 const savedMovies = JSON.parse(localStorage.getItem(addedMoviesStorageKey) || "[]");
 for (const title of savedMovies) {
     if (typeof title === "string" && title.trim() && !movies.some((movie) => normalize(movie) === normalize(title))) {
@@ -81,7 +82,16 @@ async function requestMovieApi(method, body) {
 
 async function loadSharedMovies() {
     try {
-        const { movies: sharedMovies } = await requestMovieApi("GET");
+        const { movies: sharedMovies, matches = [] } = await requestMovieApi("GET");
+        for (const match of Array.isArray(matches) ? matches : []) {
+            if (typeof match.movie_key === "string" && match.tmdb_id !== undefined) {
+                tmdbMatches.set(match.movie_key, {
+                    id: String(match.tmdb_id),
+                    query: typeof match.search_query === "string" ? match.search_query : match.movie_key
+                });
+            }
+        }
+        movieSearches.clear();
         for (const movie of sharedMovies) {
             if (typeof movie.title === "string") {
                 if (movie.id !== undefined) {
@@ -108,8 +118,13 @@ function reportApiError(error) {
 
 function searchMovie(title) {
     if (!movieSearches.has(title)) {
-        const request = requestApi({ type: "search", query: title }).then((data) => {
+        const selectedMatch = tmdbMatches.get(normalize(title));
+        const searchQuery = selectedMatch?.query || title;
+        const request = requestApi({ type: "search", query: searchQuery }).then((data) => {
             const results = Array.isArray(data.results) ? data.results : [];
+            if (selectedMatch) {
+                return results.find((movie) => String(movie.id) === selectedMatch.id) || null;
+            }
             const requestedTitle = normalize(title);
             return results.find((movie) => (
                 normalize(movie.title || "") === requestedTitle
@@ -256,12 +271,10 @@ function render() {
 
         const posterBottom = document.createElement("div");
         posterBottom.className = "poster-bottom";
-        const edition = document.createElement("span");
-        edition.textContent = "C · 26";
         const caption = document.createElement("span");
         caption.className = "poster-caption";
         caption.textContent = "Cartel pendiente";
-        posterBottom.append(edition, caption);
+        posterBottom.append(caption);
         poster.append(posterTop, symbol, posterBottom);
 
         const heading = document.createElement("h3");
@@ -366,14 +379,174 @@ function renderMovieDetails(requestedTitle, movie) {
         facts.append(fact);
     }
 
-    content.append(heading, facts, overview);
+    const changeMatch = document.createElement("button");
+    changeMatch.className = "change-match-button";
+    changeMatch.type = "button";
+    changeMatch.textContent = "Elegir otra película de TMDb";
+    changeMatch.addEventListener("click", () => openTmdbMatchPicker(requestedTitle));
+
+    content.append(heading, facts, overview, changeMatch);
     layout.append(poster, content);
     dialogContent.append(layout);
 }
 
+function renderTmdbMatchPicker(title, results, query) {
+    const options = Array.isArray(results) ? results : [];
+    dialogContent.replaceChildren();
+
+    const heading = document.createElement("h2");
+    heading.className = "dialog-title";
+    heading.id = "dialog-title";
+    heading.textContent = "Elige la película correcta";
+    const description = document.createElement("p");
+    description.className = "dialog-message";
+    description.textContent = `Selecciona la ficha de TMDb que corresponde a «${title}». La elección se compartirá con toda la cartelera.`;
+
+    const searchForm = document.createElement("form");
+    searchForm.className = "tmdb-match-search";
+    const queryLabel = document.createElement("label");
+    queryLabel.className = "form-field";
+    const queryText = document.createElement("span");
+    queryText.textContent = "Buscar con otro título (opcional)";
+    const queryInput = document.createElement("input");
+    queryInput.type = "search";
+    queryInput.value = query;
+    queryInput.required = true;
+    queryInput.autocomplete = "off";
+    queryLabel.append(queryText, queryInput);
+    const searchButton = document.createElement("button");
+    searchButton.className = "match-secondary-button";
+    searchButton.type = "submit";
+    searchButton.textContent = "Buscar";
+    const searchMessage = document.createElement("p");
+    searchMessage.className = "form-message";
+    searchMessage.setAttribute("role", "status");
+    searchMessage.setAttribute("aria-live", "polite");
+    searchForm.append(queryLabel, searchButton, searchMessage);
+
+    const form = document.createElement("form");
+    form.className = "tmdb-match-form";
+    const resultLabel = document.createElement("label");
+    resultLabel.className = "form-field";
+    const resultText = document.createElement("span");
+    resultText.textContent = "Resultado de TMDb";
+    const resultSelect = document.createElement("select");
+    resultSelect.required = true;
+    for (const result of options) {
+        const option = document.createElement("option");
+        const year = result.release_date?.match(/^\d{4}/)?.[0] || "Año desconocido";
+        const originalTitle = result.original_title && result.original_title !== result.title
+            ? ` · ${result.original_title}`
+            : "";
+        option.value = String(result.id);
+        option.textContent = `${result.title || result.original_title || "Película sin título"} (${year})${originalTitle}`;
+        resultSelect.append(option);
+    }
+    resultLabel.append(resultText, resultSelect);
+
+    const passwordLabel = document.createElement("label");
+    passwordLabel.className = "form-field";
+    const passwordText = document.createElement("span");
+    passwordText.textContent = "Clave para guardar el cambio compartido";
+    const passwordInput = document.createElement("input");
+    passwordInput.type = "password";
+    passwordInput.required = true;
+    passwordInput.autocomplete = "current-password";
+    passwordLabel.append(passwordText, passwordInput);
+
+    const message = document.createElement("p");
+    message.className = "form-message";
+    message.setAttribute("role", "status");
+    message.setAttribute("aria-live", "polite");
+    const actions = document.createElement("div");
+    actions.className = "match-form-actions";
+    const submit = document.createElement("button");
+    submit.className = "add-movie-submit";
+    submit.type = "submit";
+    submit.textContent = "Guardar coincidencia";
+    const cancel = document.createElement("button");
+    cancel.className = "match-secondary-button";
+    cancel.type = "button";
+    cancel.textContent = "Volver a la ficha";
+    cancel.addEventListener("click", () => openMovieDetails(title));
+    actions.append(submit, cancel);
+    form.append(resultLabel, passwordLabel, message, actions);
+
+    searchForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        searchButton.disabled = true;
+        searchMessage.textContent = "";
+        try {
+            const searchQuery = queryInput.value.trim();
+            const { results: searchResults = [] } = await requestApi({ type: "search", query: searchQuery });
+            renderTmdbMatchPicker(title, searchResults, searchQuery);
+        } catch (error) {
+            searchMessage.textContent = error.message;
+            console.error("No se pudieron cargar alternativas de TMDb:", error);
+        } finally {
+            searchButton.disabled = false;
+        }
+    });
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        message.textContent = "Guardando la coincidencia compartida…";
+        try {
+            const searchQuery = queryInput.value.trim();
+            const { match } = await requestMovieApi("PATCH", {
+                action: "tmdb-match",
+                title,
+                query: searchQuery,
+                tmdbId: resultSelect.value,
+                password: passwordInput.value
+            });
+            tmdbMatches.set(normalize(title), {
+                id: String(match.tmdb_id),
+                query: match.search_query || searchQuery
+            });
+            movieSearches.delete(title);
+            movieDisplayTitles.delete(normalize(title));
+            render();
+            await openMovieDetails(title);
+        } catch (error) {
+            message.textContent = error.message;
+            if (error.message.includes("clave no es correcta")) {
+                passwordInput.select();
+            }
+            console.error("No se pudo guardar la coincidencia de TMDb:", error);
+        } finally {
+            submit.disabled = false;
+        }
+    });
+
+    dialogContent.append(heading, description, searchForm);
+    if (options.length) {
+        dialogContent.append(form);
+    } else {
+        const noResults = document.createElement("p");
+        noResults.className = "dialog-message";
+        noResults.textContent = "TMDb no devolvió resultados para esta búsqueda. Prueba con otro título.";
+        dialogContent.append(noResults);
+    }
+}
+
+async function openTmdbMatchPicker(title) {
+    showDialogMessage(title, "Buscando alternativas en TMDb…");
+    try {
+        const { results = [] } = await requestApi({ type: "search", query: title });
+        renderTmdbMatchPicker(title, results, title);
+    } catch (error) {
+        showDialogMessage(title, `No se pudieron cargar alternativas de TMDb: ${error.message}`);
+        console.error("No se pudieron cargar alternativas de TMDb:", error);
+    }
+}
+
 async function openMovieDetails(title) {
     showDialogMessage(title, "Buscando información y cartel en TMDb…");
-    movieDialog.showModal();
+    if (!movieDialog.open) {
+        movieDialog.showModal();
+    }
 
     try {
         if (!apiAvailable) {
@@ -382,9 +555,16 @@ async function openMovieDetails(title) {
         const match = await searchMovie(title);
         if (!match) {
             showDialogMessage(title, "No encontramos una película que coincida en TMDb.");
+            const changeMatch = document.createElement("button");
+            changeMatch.className = "change-match-button";
+            changeMatch.type = "button";
+            changeMatch.textContent = "Buscar y elegir una ficha de TMDb";
+            changeMatch.addEventListener("click", () => openTmdbMatchPicker(title));
+            dialogContent.append(changeMatch);
             return;
         }
-        const movie = await requestApi({ type: "details", id: String(match.id), title });
+        const searchQuery = tmdbMatches.get(normalize(title))?.query || title;
+        const movie = await requestApi({ type: "details", id: String(match.id), title: searchQuery });
         renderMovieDetails(title, movie);
     } catch (error) {
         showDialogMessage(title, error.message);
