@@ -9,7 +9,7 @@ function sendJson(response, status, body) {
 
 function getSupabaseConfig() {
     const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !key) {
         return null;
     }
