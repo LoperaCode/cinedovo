@@ -300,51 +300,6 @@
             object-fit: cover;
         }
 
-        .poster::before,
-        .poster::after {
-            position: absolute;
-            z-index: -1;
-            border: 1px solid currentColor;
-            border-radius: 50%;
-            content: "";
-            opacity: .32;
-        }
-
-        .poster::before {
-            width: 76%;
-            aspect-ratio: 1;
-            top: 21%;
-            left: 20%;
-        }
-
-        .poster::after {
-            width: 60%;
-            aspect-ratio: 1;
-            top: 34%;
-            left: 2%;
-        }
-
-        .movie-card:nth-child(3n + 2) .poster::before {
-            width: 110%;
-            top: 28%;
-            left: -12%;
-            border-radius: 42% 58% 66% 34%;
-            transform: rotate(-30deg);
-        }
-
-        .movie-card:nth-child(3n) .poster::after {
-            width: 95%;
-            top: 15%;
-            left: 35%;
-            border-radius: 35% 65% 32% 68%;
-            transform: rotate(40deg);
-        }
-
-        .poster.has-image::before,
-        .poster.has-image::after {
-            opacity: .12;
-        }
-
         .poster.has-image .poster-symbol {
             display: none;
         }
