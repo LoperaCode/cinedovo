@@ -194,6 +194,84 @@
             font-weight: 700;
         }
 
+        .catalogue-filters {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            padding: 16px 0;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .catalogue-filter {
+            flex: 0 1 240px;
+            display: grid;
+            gap: 6px;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .catalogue-filter input,
+        .catalogue-filter select {
+            width: 100%;
+            min-height: 38px;
+            padding: 0 10px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            outline: none;
+            background: transparent;
+            color: var(--ink);
+            font: inherit;
+        }
+
+        .catalogue-filter input:focus,
+        .catalogue-filter select:focus {
+            border-color: var(--green);
+            box-shadow: 0 0 0 2px rgb(49 88 72 / 12%);
+        }
+
+        .catalogue-filter input:disabled,
+        .catalogue-filter select:disabled {
+            cursor: not-allowed;
+            opacity: .55;
+        }
+
+        .catalogue-filter[hidden] {
+            display: none;
+        }
+
+        .clear-filters-button {
+            min-height: 38px;
+            padding: 0 11px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .clear-filters-button:hover {
+            border-color: var(--green);
+            color: var(--green);
+        }
+
+        .clear-filters-button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+
+        .filter-status {
+            margin: 0;
+            padding: 8px 0;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .filter-status[hidden] {
+            display: none;
+        }
+
         .filter-button {
             min-height: 34px;
             padding: 0 13px;
@@ -215,56 +293,6 @@
             border-color: var(--ink);
             background: var(--ink);
             color: white;
-        }
-
-        .search {
-            position: relative;
-            width: min(260px, 42%);
-        }
-
-        .search::before {
-            position: absolute;
-            top: 50%;
-            left: 12px;
-            width: 12px;
-            height: 12px;
-            border: 1.5px solid var(--muted);
-            border-radius: 50%;
-            content: "";
-            transform: translateY(-60%);
-        }
-
-        .search::after {
-            position: absolute;
-            top: 55%;
-            left: 24px;
-            width: 6px;
-            height: 1.5px;
-            background: var(--muted);
-            content: "";
-            transform: rotate(45deg);
-            transform-origin: left center;
-        }
-
-        .search input {
-            width: 100%;
-            height: 38px;
-            padding: 0 12px 0 36px;
-            border: 1px solid var(--line);
-            border-radius: 3px;
-            outline: none;
-            background: transparent;
-            color: var(--ink);
-            font-size: 12px;
-        }
-
-        .search input:focus {
-            border-color: var(--green);
-            box-shadow: 0 0 0 2px rgb(49 88 72 / 12%);
-        }
-
-        .search input::placeholder {
-            color: #939188;
         }
 
         .movie-grid {
@@ -896,10 +924,6 @@
                 gap: 13px;
             }
 
-            .search {
-                width: 100%;
-            }
-
             .filters {
                 gap: 2px;
             }
@@ -914,6 +938,15 @@
 
             .tmdb-match-search {
                 grid-template-columns: 1fr;
+            }
+
+            .catalogue-filters {
+                align-items: stretch;
+                flex-direction: column;
+            }
+
+            .catalogue-filter {
+                flex-basis: auto;
             }
 
             .movie-grid {

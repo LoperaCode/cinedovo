@@ -37,12 +37,25 @@
                     <span>Esther <strong id="esther-average">—</strong></span>
                     <span>Álex <strong id="alex-average">—</strong></span>
                 </div>
-                <label class="search">
-                    <span hidden>Buscar película</span>
-                    <input id="search-input" type="search" aria-label="Buscar película" placeholder="Buscar una película..." autocomplete="off">
-                </label>
                 <button class="add-movie-button" id="open-add-movie" type="button">+ Añadir película</button>
             </div>
+            <div class="catalogue-filters">
+                <label class="catalogue-filter">
+                    <span>Selecciona un filtro</span>
+                    <select id="movie-filter-type" aria-label="Selecciona el filtro de películas">
+                        <option value="">Elegir filtro</option>
+                        <option value="name">Nombre</option>
+                        <option id="year-filter-option" value="year" disabled>Año (más antiguas primero)</option>
+                        <option id="runtime-filter-option" value="runtime" disabled>Duración (más cortas primero)</option>
+                    </select>
+                </label>
+                <label class="catalogue-filter" id="name-filter-field" hidden>
+                    <span>Nombre</span>
+                    <input id="search-input" type="search" placeholder="Buscar película..." autocomplete="off">
+                </label>
+                <button class="clear-filters-button" id="clear-movie-filters" type="button">Limpiar</button>
+            </div>
+            <p class="filter-status" id="filter-status" role="status" aria-live="polite" hidden></p>
             <p class="api-notice" id="api-notice" role="status" hidden></p>
             <p class="api-notice" id="movies-notice" role="status" hidden></p>
             <div class="movie-grid" id="movie-grid" aria-live="polite"></div>

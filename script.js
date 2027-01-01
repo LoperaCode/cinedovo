@@ -33,7 +33,13 @@ const legacyWatchedMovies = new Set(
 );
 const grid = document.querySelector("#movie-grid");
 const count = document.querySelector("#result-count");
+const movieFilterType = document.querySelector("#movie-filter-type");
+const yearFilterOption = document.querySelector("#year-filter-option");
+const runtimeFilterOption = document.querySelector("#runtime-filter-option");
+const nameFilterField = document.querySelector("#name-filter-field");
 const searchInput = document.querySelector("#search-input");
+const filterStatus = document.querySelector("#filter-status");
+const clearMovieFilters = document.querySelector("#clear-movie-filters");
 const filterButtons = [...document.querySelectorAll(".filter-button")];
 const apiNotice = document.querySelector("#api-notice");
 const moviesNotice = document.querySelector("#movies-notice");
@@ -54,6 +60,9 @@ const estherAverage = document.querySelector("#esther-average");
 const alexAverage = document.querySelector("#alex-average");
 const watchedMovies = new Set(legacyWatchedMovies);
 const movieSearches = new Map();
+const movieMetadata = new Map();
+const movieMetadataRequests = new Map();
+const filterMetadataJobs = new Map();
 let activeFilter = "all";
 let apiAvailable = false;
 let legacyViewsNeedMigration = false;
@@ -271,6 +280,119 @@ function searchMovie(title) {
     return movieSearches.get(title);
 }
 
+function getReleaseYear(movie) {
+    return typeof movie?.release_date === "string"
+        ? movie.release_date.match(/^\d{4}/)?.[0] || null
+        : null;
+}
+
+async function loadMovieMetadata(title, includeRuntime) {
+    const key = normalize(title);
+    const currentMetadata = movieMetadata.get(key) || {};
+    const alreadyLoaded = includeRuntime ? currentMetadata.runtimeLoaded : currentMetadata.yearLoaded;
+    if (alreadyLoaded) {
+        return;
+    }
+
+    const requestKey = `${key}:${includeRuntime ? "details" : "year"}`;
+    if (movieMetadataRequests.has(requestKey)) {
+        return movieMetadataRequests.get(requestKey);
+    }
+
+    const request = (async () => {
+        const match = await searchMovie(title);
+        if (!match) {
+            movieMetadata.set(key, {
+                ...movieMetadata.get(key),
+                year: null,
+                yearLoaded: true,
+                ...(includeRuntime ? { runtime: null, runtimeLoaded: true } : {})
+            });
+            return;
+        }
+
+        if (includeRuntime) {
+            const searchQuery = tmdbMatches.get(key)?.query || title;
+            const details = await requestApi({ type: "details", id: String(match.id), title: searchQuery });
+            const runtime = Number(details.runtime);
+            movieMetadata.set(key, {
+                ...movieMetadata.get(key),
+                year: getReleaseYear(details),
+                yearLoaded: true,
+                runtime: Number.isFinite(runtime) && runtime > 0 ? runtime : null,
+                runtimeLoaded: true
+            });
+            return;
+        }
+
+        movieMetadata.set(key, {
+            ...movieMetadata.get(key),
+            year: getReleaseYear(match),
+            yearLoaded: true
+        });
+    })();
+    movieMetadataRequests.set(requestKey, request);
+    try {
+        await request;
+    } finally {
+        movieMetadataRequests.delete(requestKey);
+    }
+}
+
+let activeFilterMetadataJobs = 0;
+let filterMetadataHadError = false;
+
+function loadFilterMetadata(includeRuntime) {
+    const jobKey = includeRuntime ? "runtime" : "year";
+    if (filterMetadataJobs.has(jobKey)) {
+        return filterMetadataJobs.get(jobKey);
+    }
+
+    activeFilterMetadataJobs += 1;
+    if (activeFilterMetadataJobs === 1) {
+        filterMetadataHadError = false;
+        filterStatus.hidden = false;
+        filterStatus.textContent = includeRuntime
+            ? "Cargando duraciones desde TMDb…"
+            : "Cargando años desde TMDb…";
+    }
+
+    const job = (async () => {
+        const pendingMovies = movies.filter((title) => {
+            const metadata = movieMetadata.get(normalize(title));
+            return includeRuntime ? !metadata?.runtimeLoaded : !metadata?.yearLoaded;
+        });
+        const errors = [];
+        let nextMovie = 0;
+        const worker = async () => {
+            while (nextMovie < pendingMovies.length) {
+                const title = pendingMovies[nextMovie];
+                nextMovie += 1;
+                try {
+                    await loadMovieMetadata(title, includeRuntime);
+                } catch (error) {
+                    errors.push(error);
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: 4 }, worker));
+        render();
+        if (errors.length) {
+            filterMetadataHadError = true;
+            filterStatus.textContent = "No se pudo cargar toda la información de TMDb. Prueba de nuevo.";
+            reportApiError(errors[0]);
+        }
+    })().finally(() => {
+        activeFilterMetadataJobs -= 1;
+        if (activeFilterMetadataJobs === 0 && !filterMetadataHadError) {
+            filterStatus.hidden = true;
+        }
+        filterMetadataJobs.delete(jobKey);
+    });
+    filterMetadataJobs.set(jobKey, job);
+    return job;
+}
+
 async function loadPoster(poster, title) {
     if (poster.dataset.requested) {
         return;
@@ -279,9 +401,13 @@ async function loadPoster(poster, title) {
 
     try {
         const movie = await searchMovie(title);
-        const releaseYear = typeof movie?.release_date === "string"
-            ? movie.release_date.match(/^\d{4}/)?.[0]
-            : null;
+        const releaseYear = getReleaseYear(movie);
+        const key = normalize(title);
+        movieMetadata.set(key, {
+            ...movieMetadata.get(key),
+            year: releaseYear,
+            yearLoaded: true
+        });
         const posterYear = poster.querySelector(".poster-year");
         if (posterYear) {
             posterYear.textContent = releaseYear || "—";
@@ -347,10 +473,16 @@ function watchPosters() {
 
 function render() {
     renderWatchedAverages();
-    const query = normalize(searchInput.value.trim());
+    const selectedFilter = movieFilterType.value;
+    const query = selectedFilter === "name" ? normalize(searchInput.value.trim()) : "";
     const visibleMovies = movies
-        .map((title, index) => ({ title, index, watched: watchedMovies.has(normalize(title)) }))
-        .filter(({ title, watched }) => {
+        .map((title, index) => ({
+            title,
+            index,
+            watched: watchedMovies.has(normalize(title)),
+            metadata: movieMetadata.get(normalize(title))
+        }))
+        .filter(({ title, watched, metadata }) => {
             const matchesFilter = activeFilter === "all"
                 || (activeFilter === "watched" && watched)
                 || (activeFilter === "pending" && !watched);
@@ -359,6 +491,24 @@ function render() {
                 || normalize(displayTitleFor(title)).includes(query)
             );
         });
+
+    const sortKey = selectedFilter === "year" ? "year" : selectedFilter === "runtime" ? "runtime" : null;
+    if (sortKey) {
+        visibleMovies.sort((first, second) => {
+            const firstValue = first.metadata?.[sortKey];
+            const secondValue = second.metadata?.[sortKey];
+            const loadedKey = `${sortKey}Loaded`;
+            const firstLoaded = first.metadata?.[loadedKey] && firstValue !== null && Number.isFinite(Number(firstValue));
+            const secondLoaded = second.metadata?.[loadedKey] && secondValue !== null && Number.isFinite(Number(secondValue));
+            if (!firstLoaded || !secondLoaded) {
+                if (firstLoaded !== secondLoaded) {
+                    return firstLoaded ? -1 : 1;
+                }
+                return first.index - second.index;
+            }
+            return Number(firstValue) - Number(secondValue) || first.index - second.index;
+        });
+    }
 
     const watchedCount = movies.filter((title) => watchedMovies.has(normalize(title))).length;
     count.textContent = `${visibleMovies.length} ${visibleMovies.length === 1 ? "película" : "películas"} · ${watchedCount} ${watchedCount === 1 ? "vista" : "vistas"}`;
@@ -944,22 +1094,47 @@ filterButtons.forEach((button) => {
     });
 });
 
+function renderSelectedFilter() {
+    nameFilterField.hidden = movieFilterType.value !== "name";
+    render();
+    if (movieFilterType.value === "year") {
+        loadFilterMetadata(false);
+    } else if (movieFilterType.value === "runtime") {
+        loadFilterMetadata(true);
+    }
+}
+
+movieFilterType.addEventListener("change", renderSelectedFilter);
 searchInput.addEventListener("input", render);
+clearMovieFilters.addEventListener("click", () => {
+    movieFilterType.value = "";
+    searchInput.value = "";
+    nameFilterField.hidden = true;
+    filterStatus.hidden = true;
+    render();
+});
 render();
 loadSharedMovies();
 
 requestApi({ type: "health" })
     .then(({ configured }) => {
         apiAvailable = configured;
+        yearFilterOption.disabled = !configured;
+        runtimeFilterOption.disabled = !configured;
         if (!configured) {
             apiNotice.textContent = "Las carátulas y fichas estarán disponibles al configurar TMDB_READ_ACCESS_TOKEN en Vercel.";
             apiNotice.hidden = false;
+            filterStatus.textContent = "Los filtros de año y duración requieren conexión con TMDb.";
+            filterStatus.hidden = false;
             return;
         }
+        filterStatus.hidden = true;
         render();
     })
     .catch((error) => {
         apiNotice.textContent = "Las carátulas y fichas estarán disponibles al servir la app desde Vercel.";
         apiNotice.hidden = false;
+        filterStatus.textContent = "No se pudo conectar con TMDb para habilitar los filtros de año y duración.";
+        filterStatus.hidden = false;
         console.error("No se pudo comprobar la configuración de TMDb:", error);
     });
