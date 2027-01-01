@@ -238,12 +238,9 @@ function render() {
 
         const posterTop = document.createElement("div");
         posterTop.className = "poster-top";
-        const indexLabel = document.createElement("span");
-        indexLabel.className = "poster-index";
-        indexLabel.textContent = `Selección ${String(index + 1).padStart(2, "0")}`;
         const year = document.createElement("span");
         year.textContent = "2026";
-        posterTop.append(indexLabel, year);
+        posterTop.append(year);
 
         const symbol = document.createElement("span");
         symbol.className = "poster-symbol";

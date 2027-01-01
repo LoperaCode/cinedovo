@@ -65,17 +65,8 @@
             font-weight: 400;
         }
 
-        .topbar-note {
-            color: var(--muted);
-            font-size: 12px;
-            letter-spacing: .04em;
-        }
-
         .hero {
-            display: grid;
-            grid-template-columns: 1fr auto;
-            align-items: end;
-            gap: 32px;
+            display: block;
             padding: 70px 0 55px;
         }
 
@@ -110,32 +101,6 @@
             font-family: var(--serif);
             font-size: 18px;
             line-height: 1.55;
-        }
-
-        .year-stamp {
-            width: 112px;
-            height: 112px;
-            display: grid;
-            align-content: center;
-            justify-items: center;
-            border: 1px solid var(--line);
-            border-radius: 50%;
-            color: #65724f;
-            transform: rotate(8deg);
-        }
-
-        .year-stamp strong {
-            font-family: var(--serif);
-            font-size: 28px;
-            font-weight: 400;
-        }
-
-        .year-stamp span {
-            margin-top: 3px;
-            font-size: 8px;
-            font-weight: 750;
-            letter-spacing: .17em;
-            text-transform: uppercase;
         }
 
         .catalogue {
@@ -401,10 +366,6 @@
             font-weight: 750;
             letter-spacing: .13em;
             text-transform: uppercase;
-        }
-
-        .poster-index {
-            opacity: .82;
         }
 
         .poster-symbol {
@@ -756,15 +717,6 @@
                 padding: 56px 0 44px;
             }
 
-            .year-stamp {
-                width: 88px;
-                height: 88px;
-            }
-
-            .year-stamp strong {
-                font-size: 23px;
-            }
-
             .movie-grid {
                 grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: 28px 14px;
@@ -790,13 +742,7 @@
                 height: 63px;
             }
 
-            .topbar-note {
-                font-size: 10px;
-            }
-
             .hero {
-                grid-template-columns: 1fr auto;
-                gap: 12px;
                 padding-top: 48px;
             }
 
@@ -807,19 +753,6 @@
             .intro {
                 max-width: 285px;
                 font-size: 15px;
-            }
-
-            .year-stamp {
-                width: 67px;
-                height: 67px;
-            }
-
-            .year-stamp strong {
-                font-size: 19px;
-            }
-
-            .year-stamp span {
-                font-size: 6px;
             }
 
             .catalogue-heading h2 {
