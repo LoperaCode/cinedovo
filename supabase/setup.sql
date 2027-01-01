@@ -37,6 +37,25 @@ $$;
 revoke all on function public.cinedovo_add_movie(text) from public, anon, authenticated;
 grant execute on function public.cinedovo_add_movie(text) to service_role;
 
+create or replace function public.cinedovo_update_movie(p_id bigint, p_title text)
+returns table (id bigint, title text, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    return query
+    update public.cinedovo_movies as existing
+    set title = btrim(p_title),
+        title_key = lower(btrim(p_title))
+    where existing.id = p_id
+    returning existing.id, existing.title, existing.created_at;
+end;
+$$;
+
+revoke all on function public.cinedovo_update_movie(bigint, text) from public, anon, authenticated;
+grant execute on function public.cinedovo_update_movie(bigint, text) to service_role;
+
 create or replace function public.cinedovo_consume_add_attempt(p_ip_hash text)
 returns boolean
 language plpgsql

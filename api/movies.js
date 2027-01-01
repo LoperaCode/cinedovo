@@ -64,8 +64,8 @@ async function registerFailedAttempt(config, request, secret) {
 }
 
 module.exports = async function handler(request, response) {
-    if (request.method !== "GET" && request.method !== "POST") {
-        response.setHeader("Allow", "GET, POST");
+    if (!["GET", "POST", "PATCH"].includes(request.method)) {
+        response.setHeader("Allow", "GET, POST, PATCH");
         return sendJson(response, 405, { error: "Método no permitido." });
     }
 
@@ -76,7 +76,7 @@ module.exports = async function handler(request, response) {
 
     if (request.method === "GET") {
         try {
-            const movies = await supabaseRequest(config, `${SUPABASE_TABLE_URL}?select=title&order=created_at.desc`);
+            const movies = await supabaseRequest(config, `${SUPABASE_TABLE_URL}?select=id,title&order=created_at.desc`);
             return sendJson(response, 200, { movies });
         } catch (error) {
             console.error("No se pudo cargar la cartelera compartida de Supabase:", error);
@@ -93,6 +93,9 @@ module.exports = async function handler(request, response) {
     const title = typeof body?.title === "string" ? body.title.trim() : "";
     if (!title || title.length > MAX_TITLE_LENGTH) {
         return sendJson(response, 400, { error: "Escribe un título de hasta 120 caracteres." });
+    }
+    if (request.method === "PATCH" && (typeof body?.id !== "string" || !/^\d+$/.test(body.id))) {
+        return sendJson(response, 400, { error: "La película que quieres editar no es válida." });
     }
 
     const expectedPassword = process.env.CINEDOVO_ADD_PASSWORD;
@@ -114,21 +117,24 @@ module.exports = async function handler(request, response) {
     }
 
     try {
-        const result = await supabaseRequest(config, "/rest/v1/rpc/cinedovo_add_movie", {
+        const isEdit = request.method === "PATCH";
+        const result = await supabaseRequest(config, `/rest/v1/rpc/${isEdit ? "cinedovo_update_movie" : "cinedovo_add_movie"}`, {
             method: "POST",
             headers: { Prefer: "return=representation" },
-            body: JSON.stringify({ p_title: title })
+            body: JSON.stringify(isEdit ? { p_id: body.id, p_title: title } : { p_title: title })
         });
         const movie = Array.isArray(result) ? result[0] : result;
         if (!movie?.title) {
-            return sendJson(response, 409, { error: "Esa película ya está en la cartelera compartida." });
+            return sendJson(response, isEdit ? 404 : 409, {
+                error: isEdit ? "No se encontró esa película en la cartelera compartida." : "Esa película ya está en la cartelera compartida."
+            });
         }
-        return sendJson(response, 201, { movie });
+        return sendJson(response, isEdit ? 200 : 201, { movie });
     } catch (error) {
         if (error.status === 409) {
-            return sendJson(response, 409, { error: "Esa película ya está en la cartelera compartida." });
+            return sendJson(response, 409, { error: "Ya hay una película con ese título en la cartelera compartida." });
         }
-        console.error("No se pudo guardar la película en Supabase:", error);
-        return sendJson(response, 502, { error: "No se pudo guardar la película en la cartelera compartida." });
+        console.error("No se pudo guardar el cambio de película en Supabase:", error);
+        return sendJson(response, 502, { error: "No se pudo guardar el cambio en la cartelera compartida." });
     }
 };

@@ -1,5 +1,6 @@
 const addedMoviesStorageKey = "cinedovo-peliculas-añadidas";
 const movies = [...window.movieTitles];
+const sharedMovieIds = new Map();
 const savedMovies = JSON.parse(localStorage.getItem(addedMoviesStorageKey) || "[]");
 for (const title of savedMovies) {
     if (typeof title === "string" && title.trim() && !movies.some((movie) => normalize(movie) === normalize(title))) {
@@ -21,6 +22,7 @@ const palettes = [
 ];
 
 const storageKey = "mi-cinemateca-2026-vistas";
+const movieDisplayTitles = new Map();
 const grid = document.querySelector("#movie-grid");
 const count = document.querySelector("#result-count");
 const searchInput = document.querySelector("#search-input");
@@ -35,13 +37,23 @@ const newMovieTitle = document.querySelector("#new-movie-title");
 const addMoviePassword = document.querySelector("#add-movie-password");
 const addMovieMessage = document.querySelector("#add-movie-message");
 const addMovieSubmit = document.querySelector(".add-movie-submit");
+const addDialogEyebrow = document.querySelector("#add-dialog-eyebrow");
+const addDialogTitle = document.querySelector("#add-dialog-title");
+const movieTitleLabel = document.querySelector("#movie-title-label");
+const moviePasswordLabel = document.querySelector("#movie-password-label");
 const watchedMovies = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
 const movieSearches = new Map();
 let activeFilter = "all";
 let apiAvailable = false;
+let editingMovieId = null;
+let editingOriginalTitle = null;
 
 function normalize(text) {
     return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+}
+
+function displayTitleFor(title) {
+    return movieDisplayTitles.get(normalize(title)) || title;
 }
 
 async function requestApi(parameters) {
@@ -71,8 +83,13 @@ async function loadSharedMovies() {
     try {
         const { movies: sharedMovies } = await requestMovieApi("GET");
         for (const movie of sharedMovies) {
-            if (typeof movie.title === "string" && !movies.some((title) => normalize(title) === normalize(movie.title))) {
-                movies.push(movie.title);
+            if (typeof movie.title === "string") {
+                if (movie.id !== undefined) {
+                    sharedMovieIds.set(normalize(movie.title), String(movie.id));
+                }
+                if (!movies.some((title) => normalize(title) === normalize(movie.title))) {
+                    movies.push(movie.title);
+                }
             }
         }
         render();
@@ -112,6 +129,20 @@ async function loadPoster(poster, title) {
 
     try {
         const movie = await searchMovie(title);
+        if (movie?.title) {
+            movieDisplayTitles.set(normalize(title), movie.title);
+            const card = poster.closest(".movie-card");
+            const heading = card?.querySelector(".movie-title");
+            if (heading) {
+                heading.textContent = movie.title;
+            }
+            card?.querySelector(".movie-open")?.setAttribute("aria-label", `Ver ficha de ${movie.title}`);
+            const toggle = card?.querySelector(".toggle-watched");
+            if (toggle) {
+                toggle.setAttribute("aria-label", `${toggle.dataset.action}: ${movie.title}`);
+            }
+            card?.querySelector(".edit-movie")?.setAttribute("aria-label", `Editar título: ${movie.title}`);
+        }
         if (!movie?.poster_path) {
             poster.querySelector(".poster-caption").textContent = "Cartel no disponible";
             return;
@@ -169,7 +200,10 @@ function render() {
             const matchesFilter = activeFilter === "all"
                 || (activeFilter === "watched" && watched)
                 || (activeFilter === "pending" && !watched);
-            return matchesFilter && normalize(title).includes(query);
+            return matchesFilter && (
+                normalize(title).includes(query)
+                || normalize(displayTitleFor(title)).includes(query)
+            );
         });
 
     const watchedCount = watchedMovies.size;
@@ -227,7 +261,7 @@ function render() {
 
         const heading = document.createElement("h3");
         heading.className = "movie-title";
-        heading.textContent = title;
+        heading.textContent = displayTitleFor(title);
         openButton.append(poster, heading);
 
         const info = document.createElement("div");
@@ -239,7 +273,8 @@ function render() {
         toggle.className = "toggle-watched";
         toggle.type = "button";
         toggle.textContent = watched ? "Quitar de vistas" : "Marcar como vista";
-        toggle.setAttribute("aria-label", `${watched ? "Marcar como pendiente" : "Marcar como vista"}: ${title}`);
+        toggle.dataset.action = watched ? "Marcar como pendiente" : "Marcar como vista";
+        toggle.setAttribute("aria-label", `${watched ? "Marcar como pendiente" : "Marcar como vista"}: ${displayTitleFor(title)}`);
         toggle.addEventListener("click", () => {
             if (watched) {
                 watchedMovies.delete(title);
@@ -249,7 +284,18 @@ function render() {
             localStorage.setItem(storageKey, JSON.stringify([...watchedMovies]));
             render();
         });
-        info.append(state, toggle);
+        const sharedMovieId = sharedMovieIds.get(normalize(title));
+        if (sharedMovieId) {
+            const edit = document.createElement("button");
+            edit.className = "edit-movie";
+            edit.type = "button";
+            edit.textContent = "Editar título";
+            edit.setAttribute("aria-label", `Editar título: ${displayTitleFor(title)}`);
+            edit.addEventListener("click", () => openEditMovie(title, sharedMovieId));
+            info.append(state, toggle, edit);
+        } else {
+            info.append(state, toggle);
+        }
         card.append(openButton, info);
         grid.append(card);
     }
@@ -348,8 +394,30 @@ movieDialog.addEventListener("click", (event) => {
     }
 });
 
-document.querySelector("#open-add-movie").addEventListener("click", () => {
+function setAddDialogMode(isEditing) {
+    addDialogEyebrow.textContent = isEditing ? "Corrige el título" : "Una peli más para el sofá";
+    addDialogTitle.textContent = isEditing ? "Editar película" : "Añadir a Cinedovo";
+    movieTitleLabel.textContent = "Nombre de la película";
+    moviePasswordLabel.textContent = isEditing ? "Clave para editar" : "Clave para añadir";
+    addMovieSubmit.textContent = isEditing ? "Guardar cambios" : "Añadir película";
+}
+
+function openEditMovie(title, id) {
+    editingMovieId = id;
+    editingOriginalTitle = title;
     addMovieForm.reset();
+    setAddDialogMode(true);
+    newMovieTitle.value = title;
+    addMovieMessage.textContent = "";
+    addMovieDialog.showModal();
+    newMovieTitle.focus();
+}
+
+document.querySelector("#open-add-movie").addEventListener("click", () => {
+    editingMovieId = null;
+    editingOriginalTitle = null;
+    addMovieForm.reset();
+    setAddDialogMode(false);
     addMovieMessage.textContent = "";
     addMovieDialog.showModal();
     newMovieTitle.focus();
@@ -365,7 +433,10 @@ addMovieDialog.addEventListener("click", (event) => {
 addMovieForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const title = newMovieTitle.value.trim();
-    if (movies.some((movie) => normalize(movie) === normalize(title))) {
+    if (movies.some((movie) => (
+        normalize(movie) === normalize(title)
+        && (!editingMovieId || sharedMovieIds.get(normalize(movie)) !== editingMovieId)
+    ))) {
         addMovieMessage.textContent = "Esa película ya está en tu cartelera.";
         newMovieTitle.focus();
         return;
@@ -374,14 +445,51 @@ addMovieForm.addEventListener("submit", async (event) => {
     addMovieSubmit.disabled = true;
     addMovieMessage.textContent = "Guardando en la cartelera compartida…";
     try {
-        const { movie } = await requestMovieApi("POST", {
+        const isEditing = Boolean(editingMovieId);
+        const { movie } = await requestMovieApi(isEditing ? "PATCH" : "POST", {
+            ...(isEditing ? { id: editingMovieId } : {}),
             title,
             password: addMoviePassword.value
         });
-        if (!movies.some((existingTitle) => normalize(existingTitle) === normalize(movie.title))) {
-            movies.push(movie.title);
+        if (isEditing) {
+            const originalKey = normalize(editingOriginalTitle);
+            const originalIsBaseMovie = window.movieTitles.some((baseTitle) => normalize(baseTitle) === originalKey);
+            if (originalIsBaseMovie) {
+                if (!movies.some((existingTitle) => normalize(existingTitle) === normalize(movie.title))) {
+                    movies.push(movie.title);
+                }
+            } else {
+                const originalIndex = movies.findIndex((existingTitle) => normalize(existingTitle) === originalKey);
+                if (originalIndex >= 0) {
+                    movies[originalIndex] = movie.title;
+                } else {
+                    movies.push(movie.title);
+                }
+                if (watchedMovies.delete(editingOriginalTitle)) {
+                    watchedMovies.add(movie.title);
+                    localStorage.setItem(storageKey, JSON.stringify([...watchedMovies]));
+                }
+                const savedIndex = savedMovies.findIndex((savedTitle) => normalize(savedTitle) === originalKey);
+                if (savedIndex >= 0) {
+                    savedMovies[savedIndex] = movie.title;
+                    localStorage.setItem(addedMoviesStorageKey, JSON.stringify(savedMovies));
+                }
+            }
+            sharedMovieIds.delete(originalKey);
+            sharedMovieIds.set(normalize(movie.title), String(movie.id || editingMovieId));
+            movieDisplayTitles.delete(originalKey);
+            movieSearches.delete(editingOriginalTitle);
+            movieSearches.delete(movie.title);
+        } else {
+            if (!movies.some((existingTitle) => normalize(existingTitle) === normalize(movie.title))) {
+                movies.push(movie.title);
+            }
+            sharedMovieIds.set(normalize(movie.title), String(movie.id));
         }
         addMovieDialog.close();
+        editingMovieId = null;
+        editingOriginalTitle = null;
+        setAddDialogMode(false);
         searchInput.value = "";
         activeFilter = "all";
         filterButtons.forEach((filter) => {
@@ -393,7 +501,7 @@ addMovieForm.addEventListener("submit", async (event) => {
         if (error.message.includes("clave no es correcta")) {
             addMoviePassword.select();
         }
-        console.error("No se pudo añadir la película:", error);
+        console.error("No se pudo guardar la película:", error);
     } finally {
         addMovieSubmit.disabled = false;
     }

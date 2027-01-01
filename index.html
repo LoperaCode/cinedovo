@@ -52,15 +52,15 @@
         <dialog class="movie-dialog add-dialog" id="add-movie-dialog" aria-labelledby="add-dialog-title">
             <button class="dialog-close" id="add-dialog-close" type="button" aria-label="Cerrar formulario">×</button>
             <div class="add-dialog-content">
-                <p class="eyebrow">Una peli más para el sofá</p>
+                <p class="eyebrow" id="add-dialog-eyebrow">Una peli más para el sofá</p>
                 <h2 class="dialog-title" id="add-dialog-title">Añadir a Cinedovo</h2>
                 <form id="add-movie-form">
                     <label class="form-field">
-                        <span>Nombre de la película</span>
+                        <span id="movie-title-label">Nombre de la película</span>
                         <input id="new-movie-title" name="title" type="text" maxlength="120" required autocomplete="off" placeholder="Escribe el título">
                     </label>
                     <label class="form-field">
-                        <span>Clave para añadir</span>
+                        <span id="movie-password-label">Clave para añadir</span>
                         <input id="add-movie-password" name="password" type="password" required autocomplete="off" placeholder="Introduce la clave">
                     </label>
                     <p class="form-message" id="add-movie-message" role="status" aria-live="polite"></p>
