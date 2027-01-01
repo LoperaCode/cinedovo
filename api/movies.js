@@ -37,6 +37,7 @@ async function supabaseRequest(config, path, options = {}) {
     if (!response.ok) {
         const error = new Error(data?.message || "Supabase no pudo completar la solicitud.");
         error.status = response.status;
+        error.code = data?.code;
         throw error;
     }
     return data;
@@ -164,6 +165,12 @@ module.exports = async function handler(request, response) {
         }
         return sendJson(response, isEdit ? 200 : 201, { movie });
     } catch (error) {
+        if (isTmdbMatch && (error.status === 404 || ["PGRST202", "PGRST205", "42P01"].includes(error.code))) {
+            return sendJson(response, 503, { error: "Falta ejecutar el setup.sql actualizado en Supabase para habilitar las coincidencias de TMDb." });
+        }
+        if (isTmdbMatch && [401, 403].includes(error.status)) {
+            return sendJson(response, 503, { error: "Supabase rechazó la clave del servidor. Comprueba SUPABASE_SECRET_KEY en Vercel." });
+        }
         if (error.status === 409 && !isTmdbMatch) {
             return sendJson(response, 409, { error: "Ya hay una película con ese título en la cartelera compartida." });
         }

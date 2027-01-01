@@ -16,3 +16,5 @@ El botón **Editar título** aparece en las películas añadidas a la cartelera 
 Desde la ficha de una película puedes elegir **Elegir otra película de TMDb**, buscar por otro título y seleccionar el resultado correcto por nombre y año. La selección se guarda en Supabase para toda la cartelera y solicita la misma clave. Si ya tienes Supabase configurado, vuelve a ejecutar el `setup.sql` actualizado para crear la tabla de coincidencias.
 
 Si aparece **“Falta configurar Supabase en las variables de entorno de Vercel”**, verifica que existan `SUPABASE_URL` y `SUPABASE_SECRET_KEY` con esos nombres exactos (sin prefijo `VITE_`), asignadas al entorno donde estás probando. Después crea un nuevo deployment; los cambios en variables no se aplican a deployments anteriores.
+
+Si aparece **“No se pudo guardar la coincidencia de TMDb”**, ejecuta el `setup.sql` actualizado en el proyecto Supabase y vuelve a desplegar en Vercel. Si persiste, revisa el registro de la función `/api/movies` en Vercel; no compartas valores de claves.
