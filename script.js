@@ -1,16 +1,23 @@
-const movies = window.movieTitles;
+const addedMoviesStorageKey = "cinedovo-peliculas-añadidas";
+const movies = [...window.movieTitles];
+const savedMovies = JSON.parse(localStorage.getItem(addedMoviesStorageKey) || "[]");
+for (const title of savedMovies) {
+    if (typeof title === "string" && title.trim() && !movies.some((movie) => normalize(movie) === normalize(title))) {
+        movies.push(title.trim());
+    }
+}
 
 const palettes = [
-    ["#354c49", "#ede4d3"], ["#a54b36", "#f4e7d2"], ["#384766", "#e5e0cd"],
-    ["#a17d4c", "#2d332b"], ["#6d3330", "#f0dcc3"], ["#445e75", "#eee5d4"],
-    ["#54405f", "#efe4d5"], ["#697451", "#f4e8d1"], ["#bf6a43", "#352b25"],
-    ["#596b6b", "#f2e7d3"], ["#b58a5b", "#332d29"], ["#89513e", "#f0e4d1"],
-    ["#40556b", "#efe3ce"], ["#54474b", "#e8d8bf"], ["#85704f", "#302d28"],
-    ["#527066", "#f3e9d5"], ["#a14436", "#f3dfc6"], ["#525b44", "#ede4ce"],
-    ["#4d5b6e", "#f3e6ce"], ["#b07e49", "#302a25"], ["#626d7d", "#f0e5d2"],
-    ["#495d4e", "#f1e7d3"], ["#6e4645", "#eddfca"], ["#718276", "#f0e4ce"],
-    ["#8e5942", "#f1e5d0"], ["#4c6470", "#f2e4cc"], ["#77614a", "#f2e4ce"],
-    ["#4d3834", "#ead9c3"], ["#656166", "#e9e1d2"], ["#9a724b", "#302b26"]
+    ["#755142", "#f4e8d5"], ["#b06d50", "#f7ead6"], ["#505e4d", "#f0e6d3"],
+    ["#b4976c", "#382c24"], ["#6f4240", "#f3e2ce"], ["#596474", "#f0e6d5"],
+    ["#776454", "#f1e7d7"], ["#727251", "#f4e9d4"], ["#ae6f4c", "#382c24"],
+    ["#52665f", "#f2e7d5"], ["#997956", "#382c24"], ["#875a48", "#f3e5d1"],
+    ["#4d5a61", "#f3e6d2"], ["#755f59", "#efe1ce"], ["#7f6d4e", "#f4e7d0"],
+    ["#65705d", "#f4ead7"], ["#a25a47", "#f7e6d1"], ["#5c6049", "#f1e8d5"],
+    ["#51606b", "#f1e6d1"], ["#a27a54", "#382c24"], ["#5d6871", "#f1e6d4"],
+    ["#58684e", "#f3e8d4"], ["#765050", "#f0e2cf"], ["#75816e", "#f1e6d4"],
+    ["#986246", "#f2e5d2"], ["#556977", "#f2e3ce"], ["#7d694d", "#f4e7d1"],
+    ["#6d4940", "#f1dfc8"], ["#6d6770", "#f0e7d8"], ["#a27954", "#382c24"]
 ];
 
 const storageKey = "mi-cinemateca-2026-vistas";
@@ -19,8 +26,15 @@ const count = document.querySelector("#result-count");
 const searchInput = document.querySelector("#search-input");
 const filterButtons = [...document.querySelectorAll(".filter-button")];
 const apiNotice = document.querySelector("#api-notice");
+const moviesNotice = document.querySelector("#movies-notice");
 const movieDialog = document.querySelector("#movie-dialog");
 const dialogContent = document.querySelector("#movie-dialog-content");
+const addMovieDialog = document.querySelector("#add-movie-dialog");
+const addMovieForm = document.querySelector("#add-movie-form");
+const newMovieTitle = document.querySelector("#new-movie-title");
+const addMoviePassword = document.querySelector("#add-movie-password");
+const addMovieMessage = document.querySelector("#add-movie-message");
+const addMovieSubmit = document.querySelector(".add-movie-submit");
 const watchedMovies = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
 const movieSearches = new Map();
 let activeFilter = "all";
@@ -38,6 +52,35 @@ async function requestApi(parameters) {
         throw new Error(data.error || "No se pudo completar la solicitud.");
     }
     return data;
+}
+
+async function requestMovieApi(method, body) {
+    const response = await fetch("/api/movies", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    const data = await response.json();
+    if (!response.ok) {
+        throw new Error(data.error || "No se pudo completar la solicitud.");
+    }
+    return data;
+}
+
+async function loadSharedMovies() {
+    try {
+        const { movies: sharedMovies } = await requestMovieApi("GET");
+        for (const movie of sharedMovies) {
+            if (typeof movie.title === "string" && !movies.some((title) => normalize(title) === normalize(movie.title))) {
+                movies.push(movie.title);
+            }
+        }
+        render();
+    } catch (error) {
+        moviesNotice.textContent = `No se pudo cargar la cartelera compartida: ${error.message}`;
+        moviesNotice.hidden = false;
+        console.error("No se pudo cargar la cartelera compartida:", error);
+    }
 }
 
 function reportApiError(error) {
@@ -154,8 +197,9 @@ function render() {
         const poster = document.createElement("div");
         poster.className = "poster";
         poster.dataset.title = title;
-        poster.style.setProperty("--poster", palettes[index][0]);
-        poster.style.setProperty("--poster-ink", palettes[index][1]);
+        const palette = palettes[index % palettes.length];
+        poster.style.setProperty("--poster", palette[0]);
+        poster.style.setProperty("--poster-ink", palette[1]);
         poster.setAttribute("aria-hidden", "true");
 
         const posterTop = document.createElement("div");
@@ -304,6 +348,57 @@ movieDialog.addEventListener("click", (event) => {
     }
 });
 
+document.querySelector("#open-add-movie").addEventListener("click", () => {
+    addMovieForm.reset();
+    addMovieMessage.textContent = "";
+    addMovieDialog.showModal();
+    newMovieTitle.focus();
+});
+
+document.querySelector("#add-dialog-close").addEventListener("click", () => addMovieDialog.close());
+addMovieDialog.addEventListener("click", (event) => {
+    if (event.target === addMovieDialog) {
+        addMovieDialog.close();
+    }
+});
+
+addMovieForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const title = newMovieTitle.value.trim();
+    if (movies.some((movie) => normalize(movie) === normalize(title))) {
+        addMovieMessage.textContent = "Esa película ya está en tu cartelera.";
+        newMovieTitle.focus();
+        return;
+    }
+
+    addMovieSubmit.disabled = true;
+    addMovieMessage.textContent = "Guardando en la cartelera compartida…";
+    try {
+        const { movie } = await requestMovieApi("POST", {
+            title,
+            password: addMoviePassword.value
+        });
+        if (!movies.some((existingTitle) => normalize(existingTitle) === normalize(movie.title))) {
+            movies.push(movie.title);
+        }
+        addMovieDialog.close();
+        searchInput.value = "";
+        activeFilter = "all";
+        filterButtons.forEach((filter) => {
+            filter.setAttribute("aria-pressed", String(filter.dataset.filter === "all"));
+        });
+        render();
+    } catch (error) {
+        addMovieMessage.textContent = error.message;
+        if (error.message.includes("clave no es correcta")) {
+            addMoviePassword.select();
+        }
+        console.error("No se pudo añadir la película:", error);
+    } finally {
+        addMovieSubmit.disabled = false;
+    }
+});
+
 filterButtons.forEach((button) => {
     button.addEventListener("click", () => {
         activeFilter = button.dataset.filter;
@@ -316,6 +411,7 @@ filterButtons.forEach((button) => {
 
 searchInput.addEventListener("input", render);
 render();
+loadSharedMovies();
 
 requestApi({ type: "health" })
     .then(({ configured }) => {

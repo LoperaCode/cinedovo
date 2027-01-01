@@ -1,19 +1,13 @@
-const movies = require("../movies.js");
-
 const TMDB_API_URL = "https://api.themoviedb.org/3";
 const DATA_CACHE = "public, s-maxage=86400, stale-while-revalidate=604800";
-
-function normalize(text) {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
-}
 
 function sendJson(response, body, status = 200, cacheControl = "no-store") {
     response.setHeader("Cache-Control", cacheControl);
     return response.status(status).json(body);
 }
 
-function isCatalogTitle(title) {
-    return movies.some((movie) => normalize(movie) === normalize(title));
+function isValidTitle(title) {
+    return typeof title === "string" && title.trim().length > 0 && title.trim().length <= 120;
 }
 
 async function requestTmdb(path, parameters, token) {
@@ -75,8 +69,8 @@ module.exports = async function handler(request, response) {
 
     if (type === "search") {
         const title = searchParams.get("query")?.trim();
-        if (!title || !isCatalogTitle(title)) {
-            return sendJson(response, { error: "La búsqueda debe corresponder a una película del catálogo." }, 400);
+        if (!isValidTitle(title)) {
+            return sendJson(response, { error: "Escribe un título de película de hasta 120 caracteres." }, 400);
         }
 
         try {
@@ -96,7 +90,7 @@ module.exports = async function handler(request, response) {
     if (type === "details") {
         const title = searchParams.get("title")?.trim();
         const id = searchParams.get("id");
-        if (!title || !isCatalogTitle(title) || !id || !/^\d+$/.test(id)) {
+        if (!isValidTitle(title) || !id || !/^\d+$/.test(id)) {
             return sendJson(response, { error: "La película solicitada no es válida." }, 400);
         }
 

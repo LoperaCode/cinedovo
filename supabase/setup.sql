@@ -1,0 +1,67 @@
+create table if not exists public.cinedovo_movies (
+    id bigint generated always as identity primary key,
+    title text not null check (char_length(btrim(title)) between 1 and 120),
+    title_key text not null unique,
+    created_at timestamptz not null default now()
+);
+
+alter table public.cinedovo_movies enable row level security;
+revoke all on table public.cinedovo_movies from anon, authenticated;
+grant select on table public.cinedovo_movies to service_role;
+
+create table if not exists public.cinedovo_add_attempts (
+    ip_hash text primary key,
+    window_started_at timestamptz not null default now(),
+    attempts integer not null default 1 check (attempts > 0)
+);
+
+alter table public.cinedovo_add_attempts enable row level security;
+revoke all on table public.cinedovo_add_attempts from anon, authenticated;
+grant insert, select, update on table public.cinedovo_add_attempts to service_role;
+
+create or replace function public.cinedovo_add_movie(p_title text)
+returns table (id bigint, title text, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    return query
+    insert into public.cinedovo_movies as existing (title, title_key)
+    values (btrim(p_title), lower(btrim(p_title)))
+    on conflict (title_key) do nothing
+    returning existing.id, existing.title, existing.created_at;
+end;
+$$;
+
+revoke all on function public.cinedovo_add_movie(text) from public, anon, authenticated;
+grant execute on function public.cinedovo_add_movie(text) to service_role;
+
+create or replace function public.cinedovo_consume_add_attempt(p_ip_hash text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    current_attempts integer;
+begin
+    insert into public.cinedovo_add_attempts as existing (ip_hash, window_started_at, attempts)
+    values (p_ip_hash, now(), 1)
+    on conflict (ip_hash) do update
+    set window_started_at = case
+            when existing.window_started_at <= now() - interval '15 minutes' then now()
+            else existing.window_started_at
+        end,
+        attempts = case
+            when existing.window_started_at <= now() - interval '15 minutes' then 1
+            else existing.attempts + 1
+        end
+    returning attempts into current_attempts;
+
+    return current_attempts <= 5;
+end;
+$$;
+
+revoke all on function public.cinedovo_consume_add_attempt(text) from public, anon, authenticated;
+grant execute on function public.cinedovo_consume_add_attempt(text) to service_role;
