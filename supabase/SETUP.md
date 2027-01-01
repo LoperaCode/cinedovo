@@ -17,4 +17,4 @@ Desde la ficha de una película puedes elegir **Elegir otra película de TMDb**,
 
 Si aparece **“Falta configurar Supabase en las variables de entorno de Vercel”**, verifica que existan `SUPABASE_URL` y `SUPABASE_SECRET_KEY` con esos nombres exactos (sin prefijo `VITE_`), asignadas al entorno donde estás probando. Después crea un nuevo deployment; los cambios en variables no se aplican a deployments anteriores.
 
-Si aparece **“No se pudo guardar la coincidencia de TMDb”**, ejecuta el `setup.sql` actualizado en el proyecto Supabase y vuelve a desplegar en Vercel. Si persiste, revisa el registro de la función `/api/movies` en Vercel; no compartas valores de claves.
+Si aparece **“No se pudo guardar la coincidencia de TMDb”**, ejecuta de nuevo el `setup.sql` actualizado en el proyecto Supabase para reemplazar la función de guardado y vuelve a desplegar en Vercel. Si persiste, revisa el registro de la función `/api/movies` en Vercel; no compartas valores de claves.

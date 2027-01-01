@@ -85,7 +85,7 @@ begin
     return query
     insert into public.cinedovo_tmdb_matches as existing (movie_key, tmdb_id, search_query)
     values (btrim(p_movie_key), p_tmdb_id, btrim(p_search_query))
-    on conflict (movie_key) do update
+    on conflict on constraint cinedovo_tmdb_matches_pkey do update
     set tmdb_id = excluded.tmdb_id,
         search_query = excluded.search_query,
         updated_at = now()
